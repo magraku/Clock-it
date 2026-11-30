@@ -17,6 +17,15 @@ class FakeClock {
   void advance(Duration d) => now = now.add(d);
 }
 
+class CalibratedMemoryStore extends MemoryStore {
+  CalibratedMemoryStore() : super({}, 'u');
+
+  Duration offset = Duration.zero;
+
+  @override
+  Future<Duration> clockOffset(DateTime Function() clock) async => offset;
+}
+
 class RecordingAlerts implements TimerAlerts {
   final scheduled = <String, DateTime>{};
   bool delayCancel = false;
@@ -39,13 +48,13 @@ class RecordingAlerts implements TimerAlerts {
 
 void main() {
   late FakeClock clock;
-  late MemoryStore store;
+  late CalibratedMemoryStore store;
   late RecordingAlerts alerts;
   late AppState state;
 
   setUp(() async {
     clock = FakeClock(DateTime(2026, 10, 12, 10));
-    store = MemoryStore({}, 'u');
+    store = CalibratedMemoryStore();
     alerts = RecordingAlerts();
     state = AppState(store, clock: clock.call, alerts: alerts);
     await state.load();
@@ -100,7 +109,7 @@ void main() {
     expect(state.goals, hasLength(1));
   });
 
-  test('a timer logs its focus time when it ends, alerts once, and can pause', () {
+  test('a timer logs its focus time when it ends, alerts once, and can pause', () async {
     state.startTimer('sfp', 15);
     expect(alerts.scheduled['sfp'], clock.now.add(const Duration(minutes: 15)));
     expect(alerts.live['sfp']!.start, clock.now); // on the lock screen too
@@ -120,7 +129,7 @@ void main() {
 
     // The app was closed past the end: it settles on return, logging only up to the end.
     clock.advance(const Duration(hours: 3));
-    state.refresh();
+    await Future<void>.sync(state.refresh);
     expect(state.timerOf('sfp'), isNull);
     expect(state.minutesSince('sfp', DateTime(2026, 10, 12)), 15);
     expect(state.home.hours.days['2026-10-12']!.sessions, hasLength(2));
@@ -150,6 +159,8 @@ void main() {
   });
 
   test('restoring a backup schedules only timers that have time left', () async {
+    store.offset = const Duration(hours: 1);
+    await state.refresh();
     final study = state.createGoal('Study', GoalColor.pink, 10);
     final reading = state.createGoal('Reading', GoalColor.green, 10);
     state.startTimer('sfp', 30);
@@ -167,6 +178,7 @@ void main() {
     final end = clock.now.add(const Duration(minutes: 20));
     expect(alerts.scheduled, {'sfp': end});
     expect(alerts.live.keys, ['sfp']);
+    expect(alerts.live['sfp']!.start, clock.now.subtract(const Duration(minutes: 10)));
     expect(alerts.live['sfp']!.end, end);
   });
 

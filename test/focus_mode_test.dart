@@ -66,7 +66,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(mode.ends, isEmpty);
     state.startTimer('sfp', 10);
-    expect(state.importJson(jsonEncode(UserData.starter().toJson())), isTrue);
+    expect(await state.importJson(jsonEncode(UserData.starter().toJson())), isTrue);
     expect(mode.ends, isEmpty);
     state.dispose();
   });
